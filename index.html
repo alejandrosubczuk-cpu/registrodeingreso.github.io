@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Control de Asistencia QR</title>
+
+    <!-- 1. PyScript (Motor de Python) -->
+    <link rel="stylesheet" href="https://pyscript.net/releases/2024.1.1/core.css">
+    <script type="module" src="https://pyscript.net/releases/2024.1.1/core.js"></script>
+
+    <!-- 2. Librería para Generar QR en Pantalla -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <!-- 3. Librería para Escanear QR con la Cámara del Celular -->
+    <script src="https://unpkg.com/html5-qrcode"></script>
+
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #F8FAFC; padding: 15px; color: #0F172A; }
+        .card { background: white; padding: 20px; border-radius: 12px; max-width: 450px; margin: 0 auto; box-shadow: 0 4px 10px rgba(0,0,0,0.08); text-align: center; }
+        input, select, button { width: 100%; padding: 12px; margin-top: 10px; border-radius: 8px; border: 1px solid #CBD5E1; box-sizing: border-box; font-size: 15px; }
+        button { font-weight: bold; cursor: pointer; border: none; color: white; transition: background 0.2s; }
+        .btn-blue { background-color: #2563EB; }
+        .btn-green { background-color: #10B981; }
+        .btn-red { background-color: #EF4444; }
+        .btn-dark { background-color: #0F172A; }
+        .hidden { display: none; }
+        table { width: 100%; margin-top: 15px; border-collapse: collapse; }
+        th, td { border: 1px solid #E2E8F0; padding: 8px; text-align: center; font-size: 13px; }
+        #reader { width: 100%; margin-top: 10px; border-radius: 8px; overflow: hidden; }
+        #qrcode img { margin: 0 auto; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <!-- ==================== PANTALLA 1: LOGIN Y CÁMARA ==================== -->
+        <div id="vista-login">
+            <h2>?? Control de Asistencia</h2>
+            <p style="color: #64748B; font-size: 14px;">Escanea un código QR o ingresa tu código de 5 dígitos</p>
+
+            <!-- Lector de Cámara -->
+            <button class="btn-dark" onclick="iniciarCamara()">?? ESCANEAR QR CON CÁMARA</button>
+            <div id="reader"></div>
+
+            <hr style="margin: 20px 0; border: 0; border-top: 1px solid #E2E8F0;">
+
+            <!-- Ingreso Manual -->
+            <input type="text" id="codigo_login" maxlength="5" placeholder="Código de 5 dígitos (Ej: 12345)">
+            <button class="btn-blue" py-click="validar_login">INGRESAR MANUALMENTE</button>
+
+            <button style="background-color: #0D9488; margin-top: 15px;" py-click="mostrar_registro">?? Crear Nuevo Perfil</button>
+        </div>
+
+        <!-- ==================== PANTALLA 2: REGISTRO ==================== -->
+        <div id="vista-registro" class="hidden">
+            <h2>?? Crear Nuevo Perfil</h2>
+            <input type="text" id="reg_nombre" placeholder="Nombre">
+            <input type="text" id="reg_apellido" placeholder="Apellido">
+            <input type="text" id="reg_oficio" placeholder="Oficio / Puesto">
+            
+            <button class="btn-green" py-click="registrar_usuario">GUARDAR Y GENERAR CÓDIGO</button>
+            <button style="background-color: #E2E8F0; color: #334155; margin-top: 10px;" py-click="mostrar_login">? Volver al Inicio</button>
+        </div>
+
+        <!-- ==================== PANTALLA 3: PANEL PRINCIPAL Y MI QR ==================== -->
+        <div id="vista-panel" class="hidden">
+            <h2 id="user-nombre">?? Usuario</h2>
+            <p id="user-detalles" style="color: #64748B; font-size: 13px;"></p>
+
+            <!-- Carnet QR Generado por Python -->
+            <div style="background: #F1F5F9; padding: 15px; border-radius: 8px; margin: 15px 0;">
+                <p style="font-size: 12px; font-weight: bold; color: #475569; margin: 0 0 10px 0;">MI CÓDIGO QR DE ACCESO:</p>
+                <div id="qrcode"></div>
+            </div>
+
+            <label style="font-weight: bold; display: block; text-align: left; margin-top: 10px;">? Seleccionar Turno:</label>
+            <select id="select-turno">
+                <option value="Mañana">Turno Mañana (08:00 a 12:00)</option>
+                <option value="Tarde">Turno Tarde (13:00 a 17:00)</option>
+            </select>
+
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <button class="btn-green" py-click="fichar_entrada">?? FICHAR ENTRADA</button>
+                <button class="btn-red" py-click="fichar_salida">?? FICHAR SALIDA</button>
+            </div>
+
+            <p id="mensaje-fichaje" style="font-weight: bold; margin-top: 15px; color: #2563EB;"></p>
+
+            <h3>Historial de Fichajes</h3>
+            <table>
+                <thead>
+                    <tr><th>Tipo</th><th>Turno</th><th>Fecha y Hora</th></tr>
+                </thead>
+                <tbody id="tabla-fichajes"></tbody>
+            </table>
+
+            <button class="btn-red" style="margin-top: 20px;" py-click="cerrar_sesion">?? CERRAR SESIÓN</button>
+        </div>
+    </div>
+
+    <!-- ==================== CÓDIGO JAVASCRIPT (CÁMARA Y QR) ==================== -->
+    <script>
+        let html5QrCode = null;
+
+        function iniciarCamara() {
+            html5QrCode = new Html5Qrcode("reader");
+            const config = { fps: 10, qrbox: { width: 200, height: 200 } };
+
+            html5QrCode.start(
+                { facingMode: "environment" }, // Usa la cámara trasera del celular
+                config,
+                (decodedText) => {
+                    // Detener la cámara tras detectar un QR
+                    html5QrCode.stop().then(() => {
+                        document.getElementById("reader").innerHTML = "";
+                        // Asignar texto detectado a Python
+                        pyscript.interpreter.globals.get('validar_desde_qr')(decodedText);
+                    });
+                }
+            ).catch(err => {
+                alert("Error al abrir la cámara o permiso denegado.");
+            });
+        }
+
+        function generarCodigoQR(texto) {
+            document.getElementById("qrcode").innerHTML = "";
+            new QRCode(document.getElementById("qrcode"), {
+                text: texto,
+                width: 128,
+                height: 128
+            });
+        }
+    </script>
+
+    <!-- ==================== CÓDIGO PYTHON (PYSCRIPT) ==================== -->
+    <script type="py">
+        import random
+        from datetime import datetime
+        from pyscript import document
+        from js import generarCodigoQR, alert
+
+        # Base de datos simulada en memoria
+        empleados_db = {
+            "12345": {"nombre": "Profesor", "apellido": "Evaluador", "oficio": "Docente"}
+        }
+        fichajes_db = []
+        usuario_actual = None
+
+        def mostrar_vista(vista_id):
+            document.querySelector("#vista-login").classList.add("hidden")
+            document.querySelector("#vista-registro").classList.add("hidden")
+            document.querySelector("#vista-panel").classList.add("hidden")
+            document.querySelector(f"#{vista_id}").classList.remove("hidden")
+
+        def mostrar_login(event=None):
+            mostrar_vista("vista-login")
+
+        def mostrar_registro(event=None):
+            mostrar_vista("vista-registro")
+
+        def registrar_usuario(event):
+            nombre = document.querySelector("#reg_nombre").value
+            apellido = document.querySelector("#reg_apellido").value
+            oficio = document.querySelector("#reg_oficio").value
+
+            if not nombre or not apellido or not oficio:
+                alert("Por favor complete todos los campos.")
+                return
+
+            codigo = str(random.randint(10000, 99999))
+            empleados_db[codigo] = {"nombre": nombre, "apellido": apellido, "oficio": oficio}
+            
+            document.querySelector("#reg_nombre").value = ""
+            document.querySelector("#reg_apellido").value = ""
+            document.querySelector("#reg_oficio").value = ""
+            
+            mostrar_login()
+            alert(f"¡Perfil Creado!\nTu CÓDIGO PERSONAL es: {codigo}")
+
+        def validar_login(event):
+            codigo = document.querySelector("#codigo_login").value.strip()
+            procesar_acceso(codigo)
+
+        def validar_desde_qr(codigo_escaneado):
+            # Procesa el código automáticamente cuando la cámara lee el QR
+            document.querySelector("#codigo_login").value = codigo_escaneado
+            procesar_acceso(codigo_escaneado)
+
+        def procesar_acceso(codigo):
+            global usuario_actual
+            if codigo in empleados_db:
+                usuario_actual = empleados_db[codigo]
+                usuario_actual["codigo"] = codigo
+                
+                document.querySelector("#user-nombre").innerText = f"?? {usuario_actual['nombre']} {usuario_actual['apellido']}"
+                document.querySelector("#user-detalles").innerText = f"Oficio: {usuario_actual['oficio']} | Código: {codigo}"
+                
+                # Dibujar el código QR personalizado del usuario
+                generarCodigoQR(codigo)
+                
+                actualizar_tabla()
+                mostrar_vista("vista-panel")
+            else:
+                alert("Código no registrado. Cree un nuevo perfil primero.")
+
+        def fichar_entrada(event):
+            registrar_fichaje("ENTRADA")
+
+        def fichar_salida(event):
+            registrar_fichaje("SALIDA")
+
+        def registrar_fichaje(tipo):
+            if not usuario_actual:
+                return
+
+            turno = document.querySelector("#select-turno").value
+            hora_actual = datetime.now().strftime("%H:%M hs (%d/%m)")
+
+            fichajes_db.append({
+                "codigo": usuario_actual["codigo"],
+                "tipo": tipo,
+                "turno": turno,
+                "hora": hora_actual
+            })
+
+            document.querySelector("#mensaje-fichaje").innerText = f"? Se registró {tipo} a las {hora_actual}"
+            actualizar_tabla()
+
+        def actualizar_tabla():
+            tabla = document.querySelector("#tabla-fichajes")
+            tabla.innerHTML = ""
+            
+            mis_fichajes = [f for f in fichajes_db if f["codigo"] == usuario_actual["codigo"]]
+            
+            for f in reversed(mis_fichajes):
+                fila = f"<tr><td>{f['tipo']}</td><td>{f['turno']}</td><td>{f['hora']}</td></tr>"
+                tabla.innerHTML += fila
+
+        def cerrar_sesion(event):
+            global usuario_actual
+            usuario_actual = None
+            document.querySelector("#codigo_login").value = ""
+            document.querySelector("#mensaje-fichaje").innerText = ""
+            mostrar_login()
+    </script>
+</body>
+</html>
